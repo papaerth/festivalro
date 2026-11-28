@@ -150,3 +150,9 @@ export interface RefStyle {
   profile: StyleProfile | null; error: string | null; created_at: string; updated_at: string
   stats: { sources?: string[]; notes?: string[]; evidence?: string[]; confidence?: string; shorts_analyzed?: number; avg_seconds?: number | null; avg_title_chars?: number | null; avg_hashtags?: number | null; sample_videos?: number; avg_shot_seconds?: number; cuts_per_10s?: number; avg_shot_seconds_est?: number; learned_by?: string } | null
 }
+
+export interface TodayPicks {
+  date: string; category: string; cooldown_days: number
+  slots: { slot: 'morning' | 'afternoon' | 'night'; picks: { rank: number; how: 'slot' | 'fallback'; recycled: boolean; candidate: CandidateSummary }[] }[]
+  pool: { eligible: number; shown: number; fresh_left: number; recycled: number }
+}

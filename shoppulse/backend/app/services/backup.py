@@ -20,7 +20,7 @@ TABLE_ORDER = [
     "celebrities", "youtube_channels", "videos", "video_metrics", "view_snapshots", "video_segments",
     "products", "product_mentions", "product_offers", "scoring_versions", "sourcing_candidates",
     "sourcing_scores", "verification_records", "shorts_plans", "daily_reports", "upload_schedule",
-    "production_tasks", "data_sources", "collection_jobs", "audit_logs", "user_settings", "reference_styles",
+    "production_tasks", "data_sources", "collection_jobs", "audit_logs", "user_settings", "reference_styles", "daily_picks",
 ]
 
 

@@ -121,3 +121,20 @@ def stats(db: Session = Depends(get_db)):
 def data_sources(db: Session = Depends(get_db)):
     return [{"key": d.key, "name": d.name, "kind": d.kind, "status": d.status, "note": d.note, "checked_at": d.checked_at.isoformat()}
             for d in db.query(DataSource).order_by(DataSource.id).all()]
+
+
+@router.get("/today-picks")
+def today_picks(category: str = "beauty", db: Session = Depends(get_db)):
+    """오늘의 6편(시간대별 1·2순위). 날마다 바뀐다: 한 번 추천한 후보는 일정 기간 다시 나오지 않는다."""
+    from ..services import daily_picks
+    return daily_picks.today_picks(db, category)
+
+
+@router.post("/today-picks/swap")
+def swap_pick(body: dict, db: Session = Depends(get_db)):
+    """한 후보만 다른 후보로 바꾸기. body: {"category": "...", "candidate_id": N} 또는 {"category": "...", "all": true}"""
+    from ..services import daily_picks
+    cat = str(body.get("category") or "beauty")
+    if body.get("all"):
+        return daily_picks.reroll(db, cat)
+    return daily_picks.swap_pick(db, cat, int(body.get("candidate_id") or 0))

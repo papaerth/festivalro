@@ -16,7 +16,8 @@ export default function Dashboard() {
   const stats = useAsync(() => api.stats())
   const sources = useAsync(() => api.dataSources())
   const [cat, setCat] = useState<'beauty' | 'living' | 'food'>('beauty')
-  const cands = useAsync(() => api.candidates({ sort: 'score', limit: 6, category: cat, produced: 'no' }), [cat])
+  const picks = useAsync(() => api.todayPicks(cat), [cat])
+  const swap = (id: number | 'all') => api.swapPick(cat, id).then((d) => { picks.setData(d); toast(id === 'all' ? '오늘의 6편을 새 후보로 바꿨습니다' : '다른 후보로 바꿨습니다') }).catch((e) => toast(e.message, 'err'))
   const producedList = useAsync(() => api.candidates({ sort: 'updated', limit: 6, produced: 'yes', status: 'published,analyzing' }))
   const { toast, node } = useToast()
   const s = stats.data
@@ -32,7 +33,7 @@ export default function Dashboard() {
     let alive = true, timer: ReturnType<typeof setTimeout> | undefined
     const tick = async () => {
       let running = false
-      try { const st = await api.bulkStatus(); if (alive) { running = st.running; setJob((prev) => { if (prev?.running && !st.running && st.task === 'auto') { const sm = st.summary || {}; const so = sm.sourcing || {}; toast(st.error ? st.error : `접속 자동 작업 완료 — 채널 ID ${sm.resolve?.saved?.length ?? 0}개 확인 · 수집 ${sm.collect?.skipped ? '건너뜀' : `${sm.collect?.channels ?? 0}채널`} · 쇼츠 검색 ${sm.discover?.skipped ? '건너뜀' : `${(sm.discover?.created ?? 0) + (sm.discover_generic?.created ?? 0)}개 신규`} · 새 연예인 ${sm.celebrities?.registered ?? 0}명 · 후보 ${so.total_candidates ?? 0}/27, 추천 ${so.total_final ?? 0}/9 · 원본 연결 ${so.originals_status?.linked ?? 0}`, st.error ? 'err' : 'ok'); stats.reload(); cands.reload(); api.autoOnOpen().then(setAuto).catch(() => {}) } else if (prev?.running && !st.running && st.task === 'sourcing') { const sm = st.summary || {}; const rf = sm.stats_refresh; const ad = sm.auto_discovery; const ai = sm.ai_scoring; const ap = sm.ai_products; toast(`소싱 완료 — ${rf?.skipped ? `갱신 건너뜀(${rf.reason})` : `조회수 ${rf?.updated ?? 0}개 갱신`} · 자동 발굴 ${ad ? Object.values(ad.created as Record<string, number>).reduce((a, b) => a + b, 0) : 0}개 · AI 상품 추정 ${ap?.skipped ? '건너뜀' : `${ap?.identified ?? 0}건(연결 ${ap?.linked ?? 0})`} · AI 채점 ${ai?.skipped ? `건너뜀(${ai.reason})` : `${ai?.scored ?? 0}건`} · 기획안 ${sm.ai_plans?.skipped ? '건너뜀' : `${sm.ai_plans?.generated ?? 0}건`} · 후보 ${sm.total_candidates}/27, 추천 ${sm.total_final}/9`); stats.reload(); cands.reload() } return st }) } } catch {}
+      try { const st = await api.bulkStatus(); if (alive) { running = st.running; setJob((prev) => { if (prev?.running && !st.running && st.task === 'auto') { const sm = st.summary || {}; const so = sm.sourcing || {}; toast(st.error ? st.error : `접속 자동 작업 완료 — 채널 ID ${sm.resolve?.saved?.length ?? 0}개 확인 · 수집 ${sm.collect?.skipped ? '건너뜀' : `${sm.collect?.channels ?? 0}채널`} · 쇼츠 검색 ${sm.discover?.skipped ? '건너뜀' : `${(sm.discover?.created ?? 0) + (sm.discover_generic?.created ?? 0)}개 신규`} · 새 연예인 ${sm.celebrities?.registered ?? 0}명 · 후보 ${so.total_candidates ?? 0}/27, 추천 ${so.total_final ?? 0}/9 · 원본 연결 ${so.originals_status?.linked ?? 0}`, st.error ? 'err' : 'ok'); stats.reload(); picks.reload(); api.autoOnOpen().then(setAuto).catch(() => {}) } else if (prev?.running && !st.running && st.task === 'sourcing') { const sm = st.summary || {}; const rf = sm.stats_refresh; const ad = sm.auto_discovery; const ai = sm.ai_scoring; const ap = sm.ai_products; toast(`소싱 완료 — ${rf?.skipped ? `갱신 건너뜀(${rf.reason})` : `조회수 ${rf?.updated ?? 0}개 갱신`} · 자동 발굴 ${ad ? Object.values(ad.created as Record<string, number>).reduce((a, b) => a + b, 0) : 0}개 · AI 상품 추정 ${ap?.skipped ? '건너뜀' : `${ap?.identified ?? 0}건(연결 ${ap?.linked ?? 0})`} · AI 채점 ${ai?.skipped ? `건너뜀(${ai.reason})` : `${ai?.scored ?? 0}건`} · 기획안 ${sm.ai_plans?.skipped ? '건너뜀' : `${sm.ai_plans?.generated ?? 0}건`} · 후보 ${sm.total_candidates}/27, 추천 ${sm.total_final}/9`); stats.reload(); picks.reload() } return st }) } } catch {}
       if (alive) timer = setTimeout(tick, running ? 2000 : 15000)
     }
     tick()
@@ -74,17 +75,16 @@ export default function Dashboard() {
           <h2 className="section-title">오늘의 6편 <span className="muted text-sm font-normal">· 시간대별 1·2순위 · 카드를 눌러 원본을 넣으면 쇼츠를 만들어 줍니다</span></h2>
           <div className="flex gap-1">{(['beauty', 'living', 'food'] as const).map((k) => <button key={k} className={cat === k ? 'btn-primary' : 'btn-ghost'} onClick={() => setCat(k)}>{LABELS.category[k]}</button>)}</div>
         </div>
-        {cands.data && cands.data.items.length === 0 && <div className="card p-6 text-sm muted">{LABELS.category[cat]} 후보가 없습니다. 「오늘 소싱 실행」으로 자동 발굴하거나 영상 상세에서 등록하세요.</div>}
-        {cands.data && cands.data.items.length > 0 && (() => {
-          // 시간대별 1·2순위: 추천 슬롯이 맞는 후보를 점수순으로 먼저, 모자라면 남은 후보 중 점수 최고를 채움(점수순 배정 표시)
-          const items = cands.data.items
-          const used = new Set<number>()
-          const cols = SLOTS.map((sl) => {
-            const picks: { c: typeof items[number]; how: 'slot' | 'fallback' }[] = []
-            for (const c of items) { if (picks.length >= 2) break; if (!used.has(c.id) && c.recommended_slot === sl.key) { picks.push({ c, how: 'slot' }); used.add(c.id) } }
-            for (const c of items) { if (picks.length >= 2) break; if (!used.has(c.id)) { picks.push({ c, how: 'fallback' }); used.add(c.id) } }
-            return { ...sl, picks }
-          })
+        {picks.data && (
+          <div className="mb-3 flex flex-wrap items-center gap-2 text-xs muted">
+            <span>{picks.data.date} 추천 · 날마다 새 후보로 바뀝니다(한 번 추천한 후보는 {picks.data.cooldown_days}일 동안 다시 나오지 않음) · 남은 새 후보 {picks.data.pool.fresh_left}개</span>
+            {picks.data.pool.recycled > 0 && <span className="text-amber-700 dark:text-amber-300">· 새 후보가 모자라 예전에 추천했던 후보 {picks.data.pool.recycled}개가 다시 나왔습니다</span>}
+            <button className="btn-ghost ml-auto border border-stone-300 text-xs dark:border-stone-600" onClick={() => { if (confirm('오늘의 6편을 모두 다른 후보로 바꿀까요?')) swap('all') }}>🔄 오늘 6편 전부 바꾸기</button>
+          </div>)}
+        {picks.data && picks.data.pool.eligible === 0 && <div className="card p-6 text-sm muted">{LABELS.category[cat]} 후보가 없습니다. 「오늘 소싱 실행」으로 자동 발굴하거나 영상 상세에서 등록하세요.</div>}
+        {picks.data && picks.data.pool.eligible > 0 && (() => {
+          // 시간대별 1·2순위는 서버가 날짜별로 정해 기록한다(매일 바뀌고, 같은 날에는 그대로 유지)
+          const cols = SLOTS.map((sl) => ({ ...sl, picks: (picks.data!.slots.find((x) => x.slot === sl.key)?.picks || []).map((p) => ({ c: p.candidate, how: p.how, recycled: p.recycled })) }))
           return (
             <div className="grid gap-4 md:grid-cols-3">
               {cols.map((col) => (
@@ -97,7 +97,7 @@ export default function Dashboard() {
                   {col.picks.map((p, i) => (
                     <div key={p.c.id}>
                       <CandidateCard c={p.c} rankLabel={`${col.label} ${i + 1}순위`} showReason showGraph={false} studio />
-                      <p className="mt-1 px-1 text-[11px] muted">{p.how === 'slot' ? (p.c.slot_reason || '추천 시간대 일치') : `이 시간대 추천 후보가 모자라 점수순으로 배정 (원래 추천: ${p.c.recommended_slot ? LABELS.slot[p.c.recommended_slot] : '미지정'})`}</p>
+                      <p className="mt-1 px-1 text-[11px] muted"><button className="mr-2 underline" title="이 후보 대신 다음 후보를 보여 줍니다. 넘긴 후보는 한동안 다시 나오지 않습니다." onClick={() => swap(p.c.id)}>🔄 다른 후보로</button>{p.recycled ? '(예전에 추천했던 후보) ' : ''}{p.how === 'slot' ? (p.c.slot_reason || '추천 시간대 일치') : `이 시간대 추천 후보가 모자라 점수순으로 배정 (원래 추천: ${p.c.recommended_slot ? LABELS.slot[p.c.recommended_slot] : '미지정'})`}</p>
                     </div>
                   ))}
                 </div>

@@ -151,6 +151,8 @@ export const api = {
     xhr.onerror = () => reject(new ApiError(0, '업로드 실패: 서버에 연결할 수 없습니다'))
     xhr.send(fd)
   }),
+  todayPicks: (category: string) => req<T.TodayPicks>('GET', `/api/dashboard/today-picks?category=${category}`),
+  swapPick: (category: string, candidateId: number | 'all') => req<T.TodayPicks>('POST', '/api/dashboard/today-picks/swap', candidateId === 'all' ? { category, all: true } : { category, candidate_id: candidateId }),
   autoOnOpen: (force = false) => req<{ started: boolean; reason: string; enabled: boolean; hours: number; last_run: string | null; state: T.BulkState }>('POST', `/api/sourcing/auto-on-open?force=${force}`),
   runSourcing: (report_date?: string) => req<T.BulkState>('POST', '/api/sourcing/run', { report_date, background: true }),
   reports: () => req<T.Report[]>('GET', '/api/sourcing/reports'),

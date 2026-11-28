@@ -6,7 +6,7 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     JSON,
@@ -512,6 +512,22 @@ class ShortsRender(Base):
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class DailyPick(Base):
+    """그날 대시보드에 추천한 후보 기록. 하루 동안은 같은 추천을 유지하고, 한 번 추천한 후보는 일정 기간 다시 추천하지 않는다(매일 바뀌게)."""
+
+    __tablename__ = "daily_picks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    pick_date: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+    category: Mapped[str] = mapped_column(String(20), index=True, nullable=False)
+    slot: Mapped[str] = mapped_column(String(20), nullable=False)  # morning/afternoon/night
+    rank: Mapped[int] = mapped_column(Integer, nullable=False)  # 1·2순위
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("sourcing_candidates.id", ondelete="CASCADE"), index=True, nullable=False)
+    how: Mapped[str] = mapped_column(String(20), default="slot", nullable=False)  # slot=추천 시간대 일치 / fallback=점수순 배정
+    recycled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # 새 후보가 모자라 예전 추천을 다시 낸 경우
+    skipped_at: Mapped[datetime | None] = mapped_column(DateTime)  # 사용자가 '다른 후보로' 를 누른 시각
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
 
 
 class ReferenceStyle(TimestampMixin, Base):

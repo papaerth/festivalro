@@ -1186,3 +1186,72 @@ def test_ai_path_scene_not_found_suggestions_then_full_ai_edit(client, tmp_path,
     assert any("확인 필요: 상품명 확인 필요" in n for n in r2["notes"]) and r2["output_info"]["width"] == 1080
     assert client.get(f"/api/studio/{cid}").json()["upload_text"]["title_suggestion"] == '"진짜 못 버려요" 십 년째 쓰는 향수'
     monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
+
+
+def test_today_picks_rotate_daily(client):
+    """오늘의 6편은 날마다 바뀐다: 하루 동안은 그대로, 다음 날은 다른 후보, 새 후보가 떨어지면 가장 오래된 것부터 다시."""
+    from datetime import date, timedelta
+    from app.database import SessionLocal
+    from app.models import DailyPick, UserSetting
+    from app.services import daily_picks as dp
+    cat = "food"
+    with SessionLocal() as db:
+        db.query(DailyPick).delete()
+        db.commit()
+    ids = []
+    for i in range(15):  # 점수(조회수)가 서로 다른 후보 15개
+        v = client.post("/api/videos", json={"url_or_id": f"rot{i:02d}xxxxxx", "title": f"회전 테스트 먹거리 추천템 {i}", "duration_seconds": 30,
+                                            "view_count": 100000 + i * 50000, "fetch": False, "source_type": "reedit_shorts"}).json()
+        ids.append(client.post("/api/candidates", json={"video_id": v["id"], "channel_category": cat}).json()["id"])
+    d0 = date(2026, 12, 1)
+
+    def shown(r):
+        return [p["candidate"]["id"] for s in r["slots"] for p in s["picks"]]
+
+    with SessionLocal() as db:
+        total = dp.today_picks(db, cat, d0)["pool"]["eligible"]
+        assert total >= 15
+        a1 = dp.today_picks(db, cat, d0)
+        day1 = shown(a1)
+        assert len(day1) == 6 and len(set(day1)) == 6 and [s["slot"] for s in a1["slots"]] == ["morning", "afternoon", "night"]
+        assert shown(dp.today_picks(db, cat, d0)) == day1  # 같은 날에는 새로고침해도 그대로
+        day2 = shown(dp.today_picks(db, cat, d0 + timedelta(days=1)))
+        assert len(day2) == 6 and not set(day1) & set(day2)  # 다음 날은 전부 다른 후보
+        day3 = shown(dp.today_picks(db, cat, d0 + timedelta(days=2)))
+        assert not (set(day1) | set(day2)) & set(day3) or total < 18
+        # '다른 후보로': 그 후보만 바뀌고, 넘긴 후보는 오늘 다시 나오지 않는다
+        r = dp.swap_pick(db, cat, day3[0], d0 + timedelta(days=2))
+        after = shown(r)
+        assert day3[0] not in after and len(after) == 6 and set(day3[1:]) <= set(after)
+        # 영상 만들었다고 체크한 후보는 오늘 추천에서 빠지고 다음 후보로 채워진다
+    client.put(f"/api/candidates/{after[1]}/produced", json={"produced": True})
+    with SessionLocal() as db:
+        r2 = dp.today_picks(db, cat, d0 + timedelta(days=2))
+        assert after[1] not in shown(r2) and len(shown(r2)) == 6
+        # 새 후보가 다 떨어지면: 가장 오래전에 추천했던 후보부터 다시 내고 그 사실을 표시
+        far = d0 + timedelta(days=3)
+        last = None
+        for k in range(6):
+            last = dp.today_picks(db, cat, far + timedelta(days=k))
+            if last["pool"]["recycled"]:
+                break
+        assert last["pool"]["recycled"] > 0 and len(shown(last)) == 6
+        rec = [p for s in last["slots"] for p in s["picks"] if p["recycled"]]
+        assert rec and rec[0]["candidate"]["id"] in day1 + day2 + day3
+        # 다시 나오지 않는 기간이 지나면 처음 후보가 정상 추천으로 돌아온다
+        later = dp.today_picks(db, cat, d0 + timedelta(days=60))
+        assert later["pool"]["recycled"] == 0 and set(shown(later)) & set(day1)
+        # 기간은 설정으로 바꿀 수 있다(0 = 매일 점수순 그대로)
+        db.add(UserSetting(key="pick_cooldown_days", value={"value": 0}))
+        db.commit()
+        assert dp.today_picks(db, cat, d0 + timedelta(days=61))["cooldown_days"] == 0
+        db.delete(db.get(UserSetting, "pick_cooldown_days"))
+        db.commit()
+    # 화면용 API
+    api = client.get("/api/dashboard/today-picks", params={"category": cat}).json()
+    assert api["cooldown_days"] == 14 and len(shown(api)) == 6 and api["date"] == dp.local_today().isoformat()
+    first = shown(api)[0]
+    sw = client.post("/api/dashboard/today-picks/swap", json={"category": cat, "candidate_id": first}).json()
+    assert first not in shown(sw)
+    allnew = client.post("/api/dashboard/today-picks/swap", json={"category": cat, "all": True}).json()
+    assert not set(shown(sw)) & set(shown(allnew)) or allnew["pool"]["recycled"] > 0
